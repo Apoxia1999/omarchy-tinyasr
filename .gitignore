@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.so
+*.swp
+*.log
+target/
+local/
+vocabulario.txt
+dictation.state

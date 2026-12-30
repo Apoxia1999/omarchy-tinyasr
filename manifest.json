@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "apoxia.tinyasr",
+  "name": "TinyASR",
+  "version": "1.0.0",
+  "author": "apoxia",
+  "description": "Offline dictation in the bar",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "TinyASR",
+    "description": "Offline dictation",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

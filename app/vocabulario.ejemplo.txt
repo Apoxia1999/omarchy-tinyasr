@@ -1,0 +1,7 @@
+# Una palabra o frase por línea. Las primeras 64 reciben prioridad.
+Omarchy
+TinyASR
+Hyprland
+# Correcciones opcionales de palabras completas
+o marchi => Omarchy
+tiny asr => TinyASR

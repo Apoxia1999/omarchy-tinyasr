@@ -1,0 +1,6 @@
+#!/bin/bash
+set -euo pipefail
+if [[ $# -lt 1 || $1 == --help ]]; then echo "Uso: tinyasr archivo [es|en|it|pt]"; exit; fi
+[[ -f $1 ]] || { echo "Archivo no encontrado" >&2; exit 1; }
+dir=$(dirname "$(realpath "$0")")/local
+ffmpeg -nostdin -v error -protocol_whitelist file -i "file:$1" -map 0:a:0 -ar 16000 -ac 1 -f s16le - | (cd "$dir"; ./transcribe "${2:-es}")

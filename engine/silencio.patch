@@ -1,0 +1,17 @@
+diff --git i/src/file.rs w/src/file.rs
+index d761668..342f50d 100644
+--- i/src/file.rs
++++ w/src/file.rs
+@@ -168,6 +168,12 @@ impl<'m> Transcription<'m> {
+         }
+     }
+
++    /// True if the last 100 complete 40 ms frames all lack speech.
++    pub fn four_seconds_quiet(&mut self) -> bool {
++        self.heard_to(self.total_frames());
++        self.vf.len() >= 100 && !self.vf[self.vf.len()-100..].contains(&true)
++    }
++
+     /// The first global frame of speech from `from` on, if any (heard as far as available).
+     fn speech_from(&mut self, from: usize) -> Option<usize> {
+         const STEP: usize = 250; // 10 s heard at a time

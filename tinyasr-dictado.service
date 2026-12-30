@@ -1,0 +1,10 @@
+[Unit]
+Description=TinyASR dictado local
+[Service]
+WorkingDirectory=%h/.local/share/omarchy-tinyasr/local
+UMask=0077
+ExecStartPre=-/usr/bin/unlink %t/tinyasr-motor.sock
+ExecStart=%h/.local/share/omarchy-tinyasr/local/dictado %t/tinyasr-motor.sock 4
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+Restart=on-failure

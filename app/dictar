@@ -1,0 +1,124 @@
+#!/usr/bin/python3
+import select
+import os, socket, subprocess as sp, sys, time, json, fcntl
+from vocabulario import corregir
+from entrada import insertar, contexto
+from pathlib import Path
+
+base = Path(__file__).resolve().parent
+runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+address = str(runtime / "apoxia-tinyasr.sock")
+state = base / "dictation.state"
+cancel = sys.argv[1:] == ["cancel"]
+os.umask(0o077)
+
+def notice(msg):
+    sp.run(["notify-send", "-t", "2400", "TinyASR", msg])
+
+def tono(nombre):
+    try:
+        sp.Popen(["paplay", "--client-name=TinyASR", str(base/(nombre+".wav"))],
+                 stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    except OSError:
+        pass
+
+def focus():
+    window = json.loads(sp.check_output(["hyprctl", "-j", "activewindow"]))
+    return (window["address"], window.get("pid")) if window.get("address") else None
+
+def entorno_indicador(target):
+    env = os.environ.copy()
+    env["TINYASR_TARGET"] = target[0] if target else ""
+    env["TINYASR_TINT"] = "0" if (base/"sin-tinte").exists() else "1"
+    try:
+        monitors = json.loads(sp.check_output(["hyprctl","-j","monitors"],timeout=.4))
+        env["TINYASR_OUTPUTS"] = json.dumps([{k:m[k] for k in ("name","id","x","y","focused")} for m in monitors])
+    except (OSError, sp.SubprocessError, ValueError, KeyError):
+        env["TINYASR_OUTPUTS"] = "[]"
+    return env
+
+def record(channel):
+    target = focus()
+    overlay_env = entorno_indicador(target)
+    original = contexto()
+    if original == b"private":
+        return notice("No se graba en campos privados.")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as audio:
+        path = str(runtime/"tinyasr-motor.sock")
+        for attempt in range(100):
+            try:
+                audio.connect(path)
+                break
+            except (FileNotFoundError, ConnectionRefusedError):
+                if attempt == 0:
+                    sp.run(["systemctl","--user","start","tinyasr-dictado.service"],check=True,timeout=5)
+                time.sleep(.025)
+        else:
+            raise TimeoutError("TinyASR")
+        mic = sp.Popen(["parec","--raw","--format=s16le","--rate=16000","--channels=1","--latency-msec=50"], stdout=audio)
+        overlay = None
+        try:
+            state.write_text("recording")
+            tono("inicio")
+            try:
+                overlay = sp.Popen(["qs","-p",str(base/"indicador.qml")], env=overlay_env,
+                                   stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+            except OSError:
+                notice("Escuchando…")
+            deadline = time.monotonic()+300
+            channel.settimeout(.2)
+            while True:
+                if mic.poll() is not None:
+                    return notice("No se pudo acceder al micrófono")
+                if time.monotonic() >= deadline:
+                    break
+                ready, _, _ = select.select([channel, audio], [], [], .2)
+                if channel in ready:
+                    if channel.recv(10)==b"cancel":
+                        return notice("Dictado cancelado")
+                    break
+                if audio in ready:
+                    if not audio.recv(1, socket.MSG_PEEK):
+                        raise ConnectionError("TinyASR")
+                    break
+        finally:
+            mic.terminate()
+            mic.wait()
+            tono("fin")
+            if overlay is not None:
+                overlay.terminate()
+                try:
+                    overlay.wait(timeout=.4)
+                except sp.TimeoutExpired:
+                    overlay.kill()
+                    overlay.wait()
+        state.write_text("busy")
+        audio.shutdown(socket.SHUT_WR)
+        audio.settimeout(30)
+        with audio.makefile("rb") as stream:
+            result = stream.read().removeprefix(b"\x00").decode()
+    text = corregir(" ".join(result.split()))
+    if not text:
+        return notice("No se detectó voz")
+    insertar(text, target, focus, notice, original)
+
+with (runtime/"apoxia-tinyasr.lock").open("w") as lock, socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as channel:
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:
+        if state.read_text().strip()=="recording":
+            channel.sendto(b"cancel" if cancel else b"stop",address)
+        sys.exit()
+    if cancel:
+        state.write_text("idle")
+        sys.exit()
+    Path(address).unlink(missing_ok=True)
+    channel.bind(address)
+    try:
+        record(channel)
+    except Exception:
+        notice("Error de dictado. Comprueba el micrófono y TinyASR.")
+        raise
+    finally:
+        state.write_text("idle")
+        Path(address).unlink(missing_ok=True)
